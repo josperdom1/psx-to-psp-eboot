@@ -84,11 +84,41 @@ pop-fe reads `SYSTEM.CNF` from the ISO9660 volume, which starts at LBA 16.
 `scripts/eboot_iso.py` detects the offset automatically (it looks for the
 `CD001` signature at LBA 16).
 
+## Multi-disc games
+
+- Pass **every** disc to `to-eboot.sh`: pop-fe writes them into one
+  multi-disc `EBOOT.PBP`, each disc as its own `PSISOIMG` section. The offsets
+  of those sections live in the `PSTITLEIMG` blob at `0x200 + disc * 4`,
+  relative to the start of the PSAR area - that is how `scripts/eboot_iso.py`
+  finds them.
+- **Add `--swap-discs`.** It sets the "Allow Swap Disc" bit in the POPS
+  config (config byte `0x09 |= 0x80`, and `0x8d` for the second copy).
+  Without it the game cannot switch discs on the PSP. pop-fe's README calls
+  the flag PS3-only, but `make_psp_configs()` is shared with the PSP path, so
+  it does set the bit in the EBOOT's config. The per-game configs in
+  `pspconfigs/` do **not** have it (Xenogears `SLUS-00664`: byte `0x09` =
+  `0x10`), so the flag is the only way to get it.
+- The discs of one game often have **different disc ids** (The Legend of
+  Dragoon EU: SCES-03047 / SCES-13047 / SCES-23047 / SCES-33047). pop-fe
+  looks the POPS config up per disc id, so the repo's `pspconfigs/` folder
+  has one file per disc.
+- `scripts/verify.sh` takes one source image per disc and checks each:
+  `verify.sh EBOOT.PBP disc1.bin disc2.bin ...`.
+
+## Shell quoting
+
+ROM names contain spaces ("Xenogears Disco 1.bin"). Always use
+`"${SRC[@]}"` when passing them on, never a bare `$SRC` - the unquoted form
+word-splits the name into three arguments and the check then fails with a
+confusing "the EBOOT has 2 disc(s) but 3 source image(s) were given".
+
 ## Games and regions
 
 - The id in the folder name and in `PARAM.SFO` is **dash-less**
   (`SLES03552`), because pop-fe uses psxdatacenter-style ids. POPS reads the
   real id from `SYSTEM.CNF` at runtime, so this is only cosmetic.
+- Japan-only releases (SLPS/SLPM) work too, but they may have no entry in
+  `pspconfigs/` - Harmful Park (SLPS-00498) converts and runs without one.
 - PAL discs (`SLES`/`SCES`) run at **50 Hz** on the PSP. The repo's
   `pspconfigs/` and `ps3configs/` folders hold per-game tweaks; add your own by
   dropping `<cue>.pspconfig` next to the cue.
@@ -129,13 +159,21 @@ pop-fe does more than PSP EBOOTs:
 ## Verifying the result
 
 ```bash
-scripts/verify.sh OUT/PSP/GAME/<ID>/EBOOT.PBP work/game.bin
+scripts/verify.sh OUT/PSP/GAME/<ID>/EBOOT.PBP work/game.bin [more discs...]
 ```
 
 * `mismatches=0 bad_sha=0` → every 0x9300 block of the EBOOT decodes to the
   exact bytes of the source image.
 * the movie table → each `.STR` FMV and the game executable hash identically
   in the source disc and in the EBOOT.
+
+`scripts/eboot_iso.py` can also be used on its own:
+
+```bash
+scripts/eboot_iso.py blocks  EBOOT.PBP disc1.bin [disc2.bin ...]   # byte level
+scripts/eboot_iso.py compare EBOOT.PBP disc1.bin [disc2.bin ...]   # movies
+scripts/eboot_iso.py extract EBOOT.PBP out.iso [disc]               # plain ISO
+```
 
 ## Housekeeping
 

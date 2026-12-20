@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
 # Verify that a PSP EBOOT.PBP really contains the source disc, videos included.
 #
-#   verify.sh <EBOOT.PBP> [source.bin]
+#   verify.sh <EBOOT.PBP> [source.bin ...]
 #
-# With the source image it also compares the movies and the game executable
-# byte for byte between the source disc and the disc inside the EBOOT.
+# With the source images it also compares the movies and the game executable
+# byte for byte between the source discs and the discs inside the EBOOT.
+# Several source images mean a multi-disc game.
 set -euo pipefail
 
 POPFE_REPO="${POPFE_REPO:-$HOME/projects/pop-fe}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-[ $# -ge 1 ] || { echo "usage: $(basename "$0") <EBOOT.PBP> [source.bin]" >&2; exit 2; }
+[ $# -ge 1 ] || { echo "usage: $(basename "$0") <EBOOT.PBP> [source.bin ...]" >&2; exit 2; }
 EBOOT="$(realpath "$1")"
-SRC="${2:-}"
+shift
+SRC=("$@")
 
 [ -f "$EBOOT" ] || { echo "no such file: $EBOOT" >&2; exit 1; }
 
@@ -45,14 +47,14 @@ for pat, name in ((b'\x89PNG\r\n\x1a\n', 'PNG'), (b'RIFF', 'RIFF/AT3'),
     print("  %-22s %s" % (name, ', '.join(hits) if hits else 'not found'))
 PY
 
-if [ -n "$SRC" ]; then
+if [ ${#SRC[@]} -gt 0 ]; then
     echo
-    echo "==> block-by-block comparison against the source image"
-    python3 "$POPFE_REPO/launcher/verify_lzrc_pbp.py" "$EBOOT" "$SRC"
+    echo "==> block-by-block comparison against the source image(s)"
+    python3 "$HERE/eboot_iso.py" blocks "$EBOOT" "${SRC[@]}"
 
     echo
     echo "==> movies and executable inside the EBOOT"
-    python3 "$HERE/eboot_iso.py" compare "$EBOOT" "$SRC"
+    python3 "$HERE/eboot_iso.py" compare "$EBOOT" "${SRC[@]}"
 else
     echo
     echo "(no source image given - skipping the byte comparison)"
